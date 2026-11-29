@@ -69,6 +69,7 @@ class BeamUxSectionTest extends TestCase
     {
         return [
             'compile.timeout as 90' => ['BEAM_UX_COMPILE_TIMEOUT', '90'],
+            'compile.timeout as 2.5' => ['BEAM_UX_COMPILE_TIMEOUT', '2.5'],
             'seed_nav as 1' => ['BEAM_UX_SEED_NAV', '1'],
             'seed_nav as 0' => ['BEAM_UX_SEED_NAV', '0'],
             'frame_nav.enabled as 1' => ['BEAM_UX_FRAME_NAV', '1'],
@@ -99,6 +100,19 @@ class BeamUxSectionTest extends TestCase
         $this->assertTrue(
             app(AcceptanceGate::class)->accepts($config, app(ConfigSectionSchema::class)->for(BeamUxSection::class)),
             "beam.ux with {$name}={$value} set in the environment does not pass the acceptance gate",
+        );
+    }
+
+    public function test_compile_timeout_ships_60_seconds_as_the_float_its_reader_takes(): void
+    {
+        $this->assertFalse(getenv('BEAM_UX_COMPILE_TIMEOUT'), 'the suite environment sets BEAM_UX_COMPILE_TIMEOUT');
+
+        $config = $this->shipped();
+
+        $this->assertSame(60.0, $config['compile']['timeout']);
+        $this->assertTrue(
+            app(AcceptanceGate::class)->accepts($config, app(ConfigSectionSchema::class)->for(BeamUxSection::class)),
+            'beam.ux with the default compile.timeout does not pass the acceptance gate',
         );
     }
 
