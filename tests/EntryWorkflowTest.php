@@ -26,7 +26,8 @@ use Splicewire\Beam\Workflows\Control\LifecycleService;
  *     {@see EntrySitemapSource} yields — the real {@see WorkflowMarkingPublishGate} reads the marking
  *     (published ⇒ visible), replacing S4's `AlwaysPublishedGate` stub.
  *  2. An unbound component (type=`component`, no binding) has NO workflow — the engine reports it
- *     unmanaged, no state machine is forced, and it stays published by default (unmanaged ⇒ visible).
+ *     unmanaged, no state machine is forced, and it stays published while review is off (unmanaged ⇒ visible).
+ *     With review required it is hidden until re-bound (launch 223, fail closed).
  *
  * The engine (guards, versioned definitions, activitylog Display) is the sibling package's; this test
  * only wires beam-ux's side: the entry subject + the binding + the persisted marking.
