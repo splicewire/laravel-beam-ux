@@ -22,7 +22,7 @@ class BeamUxCompileConfig extends Data
         #[Title('Compile script'), Description('The script the compiler runs instead of the package one. Unset uses the package script.')]
         public ?string $script,
         #[Title('Compile timeout (seconds)'), Description('Seconds before one compile is abandoned.')]
-        public int $timeout,
+        public float $timeout,
         #[Title('Code highlighting'), Description('How code blocks in a page are highlighted when it compiles.')]
         public BeamUxCompileHighlightConfig $highlight,
     ) {}
