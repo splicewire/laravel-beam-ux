@@ -111,7 +111,7 @@ return [
     | command stays independently callable either way.
     |
     */
-    'seed_nav' => env('BEAM_UX_SEED_NAV', true),
+    'seed_nav' => (bool) env('BEAM_UX_SEED_NAV', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -473,7 +473,7 @@ return [
     |
     */
     'frame_nav' => [
-        'enabled' => env('BEAM_UX_FRAME_NAV', true),
+        'enabled' => (bool) env('BEAM_UX_FRAME_NAV', true),
         'default_realm' => env('BEAM_UX_FRAME_NAV_REALM', 'tenant'),
     ],
 
