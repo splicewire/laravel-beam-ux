@@ -2,9 +2,10 @@
 
 namespace Splicewire\Beam\Ux\Data;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Splicewire\Beam\Data\BeamData;
 
-#[\Spatie\TypeScriptTransformer\Attributes\TypeScript]
+#[\Spatie\TypeScriptTransformer\Attributes\TypeScript, Title('Schema version page impact')]
 final class SchemaVersionPageImpactData extends BeamData
 {
     /** @param list<string> $fields
