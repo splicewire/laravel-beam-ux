@@ -121,15 +121,38 @@ class EntryWorkflowTest extends TestCase
         $this->assertNotContains('https://example.test/about', $this->urlsFrom($source));
     }
 
-    public function test_an_unbound_page_stays_published_by_default(): void
+    public function test_an_unbound_page_stays_published_while_review_is_off(): void
     {
-        // No binding registered at all → the entry is unmanaged ⇒ visible (the optional-workflow
-        // fallback: wiring S6 never hides content that had no workflow).
+        // No binding registered at all → the entry is unmanaged. With review off that is the
+        // optional-workflow fallback: visible, so wiring S6 never hides content that had no workflow.
+        config()->set('beam.ux.releases.review_required', false);
         BeamUxEntry::create(['slug' => 'legacy', 'type' => UxType::Page, 'segment' => '/legacy']);
 
         $urls = $this->urlsFrom($this->app->make(EntrySitemapSource::class));
 
         $this->assertContains('https://example.test/legacy', $urls);
+    }
+
+    public function test_an_unbound_page_is_hidden_while_review_is_required(): void
+    {
+        // Launch 223 (root ruling: fail closed): with review on, an unmanaged entry has no marking a
+        // reviewer could have approved, so it is unpublished until its type is re-bound. Otherwise an
+        // unbind makes every entry of the type public at once, drafts and take-downs included.
+        config()->set('beam.ux.releases.review_required', true);
+        $entry = BeamUxEntry::create(['slug' => 'legacy', 'type' => UxType::Page, 'segment' => '/legacy']);
+
+        $this->assertFalse($this->app->make(EntryPublishGate::class)->isPublished($entry));
+        $this->assertNotContains('https://example.test/legacy', $this->urlsFrom($this->app->make(EntrySitemapSource::class)));
+    }
+
+    public function test_a_rebind_restores_an_unbound_page_under_review(): void
+    {
+        config()->set('beam.ux.releases.review_required', true);
+        BeamUxEntry::create(['slug' => 'legacy', 'type' => UxType::Page, 'segment' => '/legacy', 'workflow_marking' => BeamUxEntry::MARKING_PUBLISHED]);
+
+        $this->bindPageWorkflow();
+
+        $this->assertContains('https://example.test/legacy', $this->urlsFrom($this->app->make(EntrySitemapSource::class)));
     }
 
     private function bindPageWorkflow(): void
