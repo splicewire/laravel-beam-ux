@@ -59,6 +59,49 @@ class BeamUxSectionTest extends TestCase
         );
     }
 
+    /**
+     * Every env()-bound key whose declared type is not a string, set the way a host `.env` sets it. Laravel's env()
+     * turns true/false/null/empty into PHP values, but "90", "1" and "0" arrive as strings.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function envSourcedValues(): array
+    {
+        return [
+            'compile.timeout as 90' => ['BEAM_UX_COMPILE_TIMEOUT', '90'],
+            'seed_nav as 1' => ['BEAM_UX_SEED_NAV', '1'],
+            'seed_nav as 0' => ['BEAM_UX_SEED_NAV', '0'],
+            'frame_nav.enabled as 1' => ['BEAM_UX_FRAME_NAV', '1'],
+            'frame_nav.enabled as 0' => ['BEAM_UX_FRAME_NAV', '0'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('envSourcedValues')]
+    public function test_a_host_env_value_passes_the_acceptance_gate(string $name, string $value): void
+    {
+        $previous = [getenv($name), $_ENV[$name] ?? null, $_SERVER[$name] ?? null];
+        putenv("{$name}={$value}");
+        $_ENV[$name] = $_SERVER[$name] = $value;
+
+        try {
+            $config = $this->shipped();
+        } finally {
+            $previous[0] === false ? putenv($name) : putenv("{$name}={$previous[0]}");
+            foreach (['_ENV' => 1, '_SERVER' => 2] as $global => $i) {
+                if ($previous[$i] === null) {
+                    unset($GLOBALS[$global][$name]);
+                } else {
+                    $GLOBALS[$global][$name] = $previous[$i];
+                }
+            }
+        }
+
+        $this->assertTrue(
+            app(AcceptanceGate::class)->accepts($config, app(ConfigSectionSchema::class)->for(BeamUxSection::class)),
+            "beam.ux with {$name}={$value} set in the environment does not pass the acceptance gate",
+        );
+    }
+
     public function test_a_populated_map_validates_and_covers(): void
     {
         $schema = app(ConfigSectionSchema::class)->for(BeamUxSection::class);
