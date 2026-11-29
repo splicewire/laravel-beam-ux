@@ -171,6 +171,55 @@ class IaInvariantsTest extends TestCase
         ), Mockery::any())->once();
     }
 
+    public function test_in_production_a_repeated_breach_reports_once_an_hour_and_still_prunes_every_build(): void
+    {
+        // The account rail builds on every page and the flagship ships Sentry: one breaking link must not report per
+        // request. Once per (host, realm, violation set) per hour; the prune never stops.
+        config(['beam.ux.ia.throw' => false, 'cache.default' => 'array']);
+        Log::spy();
+        $this->hostNav('tenant', [
+            NavLink::make(title: 'Dashboard', href: '/dashboard'),
+            NavLink::make(title: 'Operator', href: '/operator/tenants'),
+        ]);
+        $port = $this->app->make(FrameNavContributor::class);
+        $reported = fn (string $node) => Log::shouldHaveReceived('error')->with(Mockery::on(
+            fn (string $message): bool => str_contains($message, $node),
+        ), Mockery::any());
+
+        $this->assertSame(['/dashboard'], $this->hrefs($port->contributeNav('tenant')));
+        $this->assertSame(['/dashboard'], $this->hrefs($port->contributeNav('tenant')));
+        $reported('I1 tenant /operator/tenants')->once();
+
+        // A different violation set is a different report.
+        $this->hostNav('tenant', [
+            NavLink::make(title: 'Dashboard', href: '/dashboard'),
+            NavLink::make(title: 'Gone', href: '/reports'),
+        ]);
+        $this->assertSame(['/dashboard'], $this->hrefs($port->contributeNav('tenant')));
+        $reported('I4 tenant /reports')->once();
+
+        // After the hour the same set reports again.
+        $this->travel(61)->minutes();
+        $this->assertSame(['/dashboard'], $this->hrefs($port->contributeNav('tenant')));
+        $reported('I4 tenant /reports')->twice();
+    }
+
+    public function test_a_host_subclass_of_the_packages_contributor_is_held_to_the_host_rule(): void
+    {
+        // Tower's shape: a host extends FrameNavContribution. Over the package's declared navigation its tree is still
+        // the host's, so a breach throws (outside production) rather than being pruned quietly.
+        $this->packageSeat('tenant', '/dashboard', [
+            ['title' => 'Dashboard', 'href' => '/dashboard'],
+            ['title' => 'Profile', 'href' => '/settings/profile'],
+        ]);
+        $this->app->bind(FrameNavContributor::class, IaHostSubclassContribution::class);
+
+        $this->expectException(IaInvariantViolation::class);
+        $this->expectExceptionMessageMatches('#I1 tenant /settings/profile#');
+
+        $this->app->make(FrameNavContributor::class)->contributeNav('tenant');
+    }
+
     public function test_the_invariants_throw_by_default_everywhere_but_production(): void
     {
         $invariants = $this->app->make(IaInvariants::class);
@@ -483,6 +532,9 @@ class IaInvariantsTest extends TestCase
         $this->assertContains('I7', $this->app->make(IaInvariants::class)->ids());
     }
 }
+
+/** A host's contributor that extends the package's, in Tower's shape: its tree is the host's, whatever it inherits. */
+class IaHostSubclassContribution extends FrameNavContribution {}
 
 class I6ResourceData extends \Spatie\LaravelData\Data
 {
