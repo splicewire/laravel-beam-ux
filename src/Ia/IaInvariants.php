@@ -2,6 +2,8 @@
 
 namespace Splicewire\Beam\Ux\Ia;
 
+use Illuminate\Support\Facades\Cache;
+
 /**
  * The IA invariants over one realm's PROJECTED nav (ux-walkthrough SPEC M5, IA-12): they judge the output, whatever
  * builder made it, so a host owns placement and never the partitions.
@@ -15,6 +17,9 @@ namespace Splicewire\Beam\Ux\Ia;
  */
 class IaInvariants
 {
+    /** One report per (host, realm, violation set) per this many seconds; see {@see enforce()}. */
+    public const REPORT_EVERY_SECONDS = 3600;
+
     /** @param  list<NavInvariant>  $invariants */
     public function __construct(protected array $invariants = []) {}
 
@@ -73,7 +78,7 @@ class IaInvariants
     /**
      * Hold a host-authored tree to the invariants: throw where {@see throws()}, otherwise report the breach at error level
      * (naming the host, the realm and each node) and hand back the tree without the breaking nodes, so a pruned link never
-     * vanishes silently.
+     * vanishes silently. The report goes out once per (host, realm, violation set) per hour; the prune runs every build.
      *
      * @param  array<string, mixed>  $nav
      * @param  list<string>  $crossings
@@ -96,9 +101,25 @@ class IaInvariants
             throw $violation;
         }
 
-        report($violation);
+        if ($this->firstReportThisHour($realm, $violations)) {
+            report($violation);
+        }
 
         return $this->prune($realm, $nav, $crossings, $routeContext);
+    }
+
+    /**
+     * Whether this breach is the first of its kind this hour. The rail builds on every request, so the report is held
+     * to once per (host, realm, violation set) per hour, while the prune still runs on every build.
+     *
+     * @param  array<string, string>  $violations
+     */
+    protected function firstReportThisHour(string $realm, array $violations): bool
+    {
+        $ids = array_keys($violations);
+        sort($ids);
+
+        return Cache::add('beam-ux:ia-report:'.sha1(implode("\n", [self::host(), $realm, ...$ids])), true, self::REPORT_EVERY_SECONDS);
     }
 
     /**

@@ -52,11 +52,12 @@ class IaCheckedNavContributor implements FrameNavContributor
     /**
      * The package's own contributor building the package's declared navigation. Either half alone is not enough: beam-ux
      * registers its declared navigation for a realm whatever contributor the host binds, and a host's contributor
-     * builds whatever it likes.
+     * builds whatever it likes. The class is matched exactly: a host that extends the package's contributor (Tower's
+     * shape) authors its own tree and is held to the host rule.
      */
     protected function contributedByThePackage(string $realm): bool
     {
-        return $this->inner instanceof FrameNavContribution
+        return $this->inner::class === FrameNavContribution::class
             && $this->navigations->tryResolve($realm) instanceof DeclaredSectionNavigation;
     }
 }
