@@ -24,7 +24,11 @@ use Splicewire\Beam\Config\ConfigSection;
 class BeamUxSection extends ConfigSection
 {
     /**
-     * @param  array<array-key, mixed>|null  $nav
+     * `nav` is typed `array|object|null` for its schema, not for PHP: the acceptance gate reads the JSON encoding, where
+     * the list form is an array and the slug-keyed form an object, and `?array` would emit only the array. The value is
+     * always a PHP array or null; NavSource reads it unchanged.
+     *
+     * @param  array<array-key, mixed>|object|null  $nav
      * @param  array<string, string>  $realm_conventions
      * @param  array<string, string>  $page_fields
      */
@@ -39,7 +43,7 @@ class BeamUxSection extends ConfigSection
         public string $namespace,
         #[Title('Content nav'), Description('The nav rows the seed-nav command seeds. Unset reads resources/beam-ux/nav.yml (or .yaml, .json), else derives the nav from the pages.')]
         #[ConfigOpaque('nav takes either a list of nav rows or a slug-keyed map of them, so its children have no single shape.')]
-        public ?array $nav,
+        public array|object|null $nav,
         #[Title('Seed the nav'), Description('Whether the package seeder seeds the content nav. The seed-nav command works either way.')]
         public bool $seed_nav,
         #[Title('MDX content folder'), Description('The folder, relative to the app, the editor reads the existing source of an .mdx page from.')]
