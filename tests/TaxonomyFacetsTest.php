@@ -83,6 +83,22 @@ class TaxonomyFacetsTest extends TestCase
         $this->assertCount(0, $entry->fresh()->silos);
     }
 
+    public function test_a_null_silo_binding_falls_back_to_the_package_silo(): void
+    {
+        // beam-taxonomy declares models.silo ?string, and its gate accepts null (a null binding only leaves the
+        // `silos` resource unregistered). The facet must keep working over the package Silo, as beam-taxonomy's
+        // own readers do; returning the null through siloModel()'s string type was a TypeError.
+        config()->set('beam.taxonomy.models.silo', null);
+
+        $entry = BeamUxEntry::create(['slug' => 'unbound', 'type' => UxType::Page, 'segment' => '/unbound']);
+        $silo = FixtureSilo::create(['name' => 'Docs', 'slug' => 'docs']);
+
+        $this->assertInstanceOf(\Splicewire\Beam\Taxonomy\Models\Silo::class, $entry->silos()->getRelated());
+        $entry->silos()->attach($silo->id);
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::table('siloables')
+            ->where('siloable_id', $entry->id)->where('silo_id', $silo->id)->count());
+    }
+
     public function test_facets_never_change_the_route(): void
     {
         $resolver = $this->app->make(UrlResolver::class);

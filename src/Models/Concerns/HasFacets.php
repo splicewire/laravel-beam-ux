@@ -4,6 +4,7 @@ namespace Splicewire\Beam\Ux\Models\Concerns;
 
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Splicewire\Beam\Taxonomy\Models\Concerns\HasTags;
+use Splicewire\Beam\Taxonomy\Models\Silo;
 use Splicewire\Beam\Ux\Models\BeamUxEntry;
 
 /**
@@ -39,13 +40,17 @@ trait HasFacets
 
     /**
      * The concrete, host-bound silo model class. Resolved from config so this concern never hardcodes a
-     * model FQCN — the same parameterization point beam-taxonomy's {@see HasTags::tagModel()} uses.
+     * model FQCN — the same parameterization point beam-taxonomy's {@see HasTags::tagModel()} uses. A null or
+     * unknown binding falls back to the package's own Silo, as beam-taxonomy's readers do: models.silo is
+     * `?string`, and null only leaves the `silos` resource unregistered.
      *
      * @return class-string
      */
     protected static function siloModel(): string
     {
-        return config('beam.taxonomy.models.silo');
+        $model = config('beam.taxonomy.models.silo');
+
+        return is_string($model) && class_exists($model) ? $model : Silo::class;
     }
 
     /**
