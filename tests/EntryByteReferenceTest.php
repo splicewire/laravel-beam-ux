@@ -33,9 +33,7 @@ class EntryByteReferenceTest extends AuthoredComponentNativeTestCase
         if (! is_string($root) || ! is_dir($root)) {
             $this->markTestSkipped('Set BEAM_RECORDING_TEST_ROOT to an owned registered scratch root.');
         }
-        $this->repo = $root.'/byteref-'.bin2hex(random_bytes(6));
-        mkdir($this->repo, 0700);
-        $this->git(['init', '-b', 'main']);
+        $this->repo = $this->createRecordingFixture($root, 'byteref');
         $this->git(['config', 'user.name', 'Release test']);
         $this->git(['config', 'user.email', 'release@example.invalid']);
         file_put_contents($this->repo.'/unrelated', "base\n");

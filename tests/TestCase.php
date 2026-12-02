@@ -57,6 +57,83 @@ abstract class TestCase extends Orchestra
         return $this->ownedFileRoot;
     }
 
+    /**
+     * The git routing variables of the test-fixture marker contract (splicewire-ecosystem `rigs/launch/bin/SCRATCH.md`,
+     * "Test-fixture marker contract"; the same list as `TEST_FIXTURE_GIT_ROUTING_ENV` in `test-fixture-repo.mjs`), plus
+     * every `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`. With one set, git may write to another repository.
+     */
+    private const FIXTURE_GIT_ROUTING_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+        'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL',
+        'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_CEILING_DIRECTORIES',
+        'GIT_DISCOVERY_ACROSS_FILESYSTEM'];
+
+    /** Names this suite's run in every marker it writes. */
+    private static ?string $fixtureRunId = null;
+
+    /**
+     * Creates a recording fixture repository under the supplied `BEAM_RECORDING_TEST_ROOT`: a `repo-<kind>-<hex>`
+     * directory (the reaper's fixture directory name), `git init -b main` in it, then the marker. The caller commits a
+     * baseline; the reaper never admits an unborn repository. Nothing here, or in any test, removes a fixture: removal
+     * belongs to the reap tools, and a failed test's fixture is its evidence.
+     */
+    protected function createRecordingFixture(string $root, string $kind): string
+    {
+        $this->refuseFixtureGitRouting();
+        $repo = $root.'/repo-'.$kind.'-'.bin2hex(random_bytes(6));
+        if (! mkdir($repo, 0700)) {
+            throw new RuntimeException("The recording fixture cannot be created: {$repo}");
+        }
+        $this->fixtureGit($repo, ['init', '-b', 'main']);
+        $this->markTestFixture($repo);
+
+        return $repo;
+    }
+
+    /**
+     * Marks a repository this test has just initialised as a harness's synthetic fixture, by the contract: refuse under
+     * a git routing variable, prove `$repo` is the repository's root, then write `splicewire.fixture` to its local
+     * config as `v1:<run-id>:<sha256 of the real path of the common git dir>`.
+     */
+    protected function markTestFixture(string $repo): void
+    {
+        $this->refuseFixtureGitRouting();
+        $real = realpath($repo);
+        try {
+            $top = trim($this->fixtureGit($repo, ['rev-parse', '--show-toplevel']));
+        } catch (\Symfony\Component\Process\Exception\ProcessFailedException) {
+            $top = '';
+        }
+        if ($real === false || $top === '' || realpath($top) !== $real) {
+            throw new RuntimeException("not a repository root: {$repo} (git answered {$top})");
+        }
+        $common = realpath(trim($this->fixtureGit($repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'])));
+        if ($common === false) {
+            throw new RuntimeException("The common git dir of {$repo} cannot be resolved.");
+        }
+        self::$fixtureRunId ??= 'beam-ux-'.bin2hex(random_bytes(8));
+        $this->fixtureGit($repo, ['config', '--local', 'splicewire.fixture',
+            'v1:'.self::$fixtureRunId.':'.hash('sha256', $common)]);
+    }
+
+    private function refuseFixtureGitRouting(): void
+    {
+        $routing = array_keys(array_filter(getenv(), fn ($value, string $name) => in_array($name, self::FIXTURE_GIT_ROUTING_ENV, true)
+            || preg_match('/^GIT_CONFIG_(KEY|VALUE)_[0-9]+$/', $name) === 1, ARRAY_FILTER_USE_BOTH));
+        if ($routing !== []) {
+            sort($routing);
+            throw new RuntimeException('refused: marking a test fixture with '.implode(', ', $routing)
+                .' set (git would write to another repository); unset them');
+        }
+    }
+
+    private function fixtureGit(string $repo, array $args): string
+    {
+        $process = new \Symfony\Component\Process\Process(['git', '-C', $repo, ...$args]);
+        $process->mustRun();
+
+        return $process->getOutput();
+    }
+
     protected function tearDown(): void
     {
         try {

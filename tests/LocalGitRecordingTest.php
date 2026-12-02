@@ -22,10 +22,8 @@ class LocalGitRecordingTest extends TestCase
         // Explicit native-Git admission follows the required disposable root check.
         config(['beam.ux.recording.git' => 'git']);
         $id = bin2hex(random_bytes(8));
-        $this->repo = $root.'/git-'.$id;
+        $this->repo = $this->createRecordingFixture($root, 'git');
         $this->work = $root.'/preparation-'.$id;
-        mkdir($this->repo, 0700);
-        $this->git(['init', '-b', 'main']);
         $this->git(['config', 'user.name', 'Recorder test']);
         $this->git(['config', 'user.email', 'recorder@example.invalid']);
         file_put_contents($this->repo.'/member.css', "old\n");

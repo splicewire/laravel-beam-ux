@@ -1351,15 +1351,13 @@ class EntryPublicationTest extends TestCase
         if (! is_string($root) || ! is_dir($root)) {
             $this->markTestSkipped('Set BEAM_RECORDING_TEST_ROOT to an owned registered scratch root.');
         }
-        $repo = $root.'/repo-'.bin2hex(random_bytes(6));
-        mkdir($repo, 0700);
+        $repo = $this->createRecordingFixture($root, 'release');
         $git = function (array $args) use ($repo): string {
             $process = new \Symfony\Component\Process\Process(['git', ...$args], $repo);
             $process->mustRun();
 
             return trim($process->getOutput());
         };
-        $git(['init', '-b', 'main']);
         $this->assertSame(realpath($repo), realpath($git(['rev-parse', '--show-toplevel'])));
         $git(['config', 'user.name', 'Release test']);
         $git(['config', 'user.email', 'release@example.invalid']);
