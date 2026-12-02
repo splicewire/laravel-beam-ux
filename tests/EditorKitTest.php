@@ -30,6 +30,10 @@ class EditorKitTest extends TestCase
         Storage::fake('artifacts');
         config(['beam.ux.namespace' => 'test-kit', 'beam.ux.storage.mirror_disk' => 'mirror', 'beam.ux.compile.disk' => 'artifacts']);
         Gate::define('entitlement:ux.author', fn (?User $user = null) => $user instanceof KitAuthor);
+        // beam-docs-satellite#72 r2-2: rebuild the mirror and the publication against the faked disk, as
+        // EntryPublicationTest does, so no instance bound before the fake can make a mirror test pass by accident.
+        $this->app->forgetInstance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class);
+        $this->app->forgetInstance(\Splicewire\Beam\Ux\Publish\EntryPublication::class);
         EditorRoutes::mount();
     }
 
@@ -391,6 +395,74 @@ class EditorKitTest extends TestCase
         }
         $this->assertSame([], $writes, 'Refuse before a write, not merely by rolling a transaction back.');
         $this->assertSame(0, BeamUxEntry::query()->count());
+    }
+
+    /**
+     * beam-docs-satellite#72 box 6 (r2, both reviewers B1): make-editable opens its own transaction and publishes
+     * inside it, and publishWorkingCopy / pinAndCompile inherit it. The mirror write now waits for the outermost
+     * commit, so a refusal after make-editable leaves no file.
+     *
+     * Mutation: mirroring synchronously in mirrorAndCompile again fails the first test (the faked disk is not
+     * rolled back) and the in-transaction assertions of the second.
+     */
+    public function test_a_make_editable_rolled_back_by_an_outer_transaction_leaves_no_mirror_file(): void
+    {
+        $body = [['kind' => 'block', 'name' => 'h1', 'isComponent' => false, 'dynamic' => false, 'props' => [], 'children' => [['kind' => 'text', 'value' => 'Rolled back page']]]];
+
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($body) {
+                \Splicewire\Beam\Ux\Particle\EntryMakeEditableOp::handle(null, new \Illuminate\Http\Request(['slug' => 'home', 'body' => $body]), new KitAuthor);
+                $this->assertSame([], Storage::disk('mirror')->allFiles(), 'make-editable mirrored before the outer commit');
+
+                throw new \RuntimeException('a later write in the same request refused');
+            });
+            $this->fail('the forced rollback was swallowed');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('a later write in the same request refused', $e->getMessage());
+        }
+
+        $this->assertSame(0, BeamUxEntry::query()->count(), 'the entry outlived the rollback');
+        $this->assertSame([], Storage::disk('mirror')->allFiles(), 'a rolled-back make-editable put its body on the mirror disk');
+    }
+
+    public function test_a_committed_make_editable_mirrors_exactly_its_frozen_snapshot_after_the_commit(): void
+    {
+        $body = [['kind' => 'block', 'name' => 'h1', 'isComponent' => false, 'dynamic' => false, 'props' => [], 'children' => [['kind' => 'text', 'value' => 'Committed page']]]];
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($body) {
+            \Splicewire\Beam\Ux\Particle\EntryMakeEditableOp::handle(null, new \Illuminate\Http\Request(['slug' => 'home', 'body' => $body]), new KitAuthor);
+            $this->assertSame([], Storage::disk('mirror')->allFiles(), 'make-editable mirrored before the outer commit');
+        });
+
+        $entry = BeamUxEntry::query()->where('slug', 'home')->firstOrFail();
+        $files = Storage::disk('mirror')->allFiles();
+        $this->assertCount(1, $files, 'the committed make-editable did not mirror exactly one file');
+        $payload = app(\Rushing\Versioning\Contracts\VersionStore::class)->version($entry->particle, (string) $entry->published_version)->snapshot['payload'];
+        $this->assertSame($body, $payload);
+        $this->assertSame(app(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class)->bytes($entry, $payload),
+            Storage::disk('mirror')->get($files[0]), 'the mirror wrote other bytes than the frozen snapshot');
+    }
+
+    /** Fix list 3 (the NIT race): every write is deferred in registration order, so the newest body lands last. */
+    public function test_two_publishes_in_one_transaction_leave_the_newest_body_on_the_mirror(): void
+    {
+        $first = [['kind' => 'block', 'name' => 'h1', 'isComponent' => false, 'dynamic' => false, 'props' => [], 'children' => [['kind' => 'text', 'value' => 'First body']]]];
+        $second = [['kind' => 'block', 'name' => 'h1', 'isComponent' => false, 'dynamic' => false, 'props' => [], 'children' => [['kind' => 'text', 'value' => 'Second body']]]];
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($first, $second) {
+            \Splicewire\Beam\Ux\Particle\EntryMakeEditableOp::handle(null, new \Illuminate\Http\Request(['slug' => 'home', 'body' => $first]), new KitAuthor);
+            $entry = BeamUxEntry::query()->where('slug', 'home')->firstOrFail();
+            $publication = app(\Splicewire\Beam\Ux\Publish\EntryPublication::class);
+            $publication->write($entry, $second);
+            $publication->publishWritten($entry->refresh());
+            $this->assertSame([], Storage::disk('mirror')->allFiles(), 'a publish mirrored before the outer commit');
+        });
+
+        $entry = BeamUxEntry::query()->where('slug', 'home')->firstOrFail();
+        $files = Storage::disk('mirror')->allFiles();
+        $this->assertCount(1, $files);
+        $this->assertSame(app(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class)->bytes($entry, $second),
+            Storage::disk('mirror')->get($files[0]), 'an earlier body overwrote the newest one');
     }
 
     private function createTables(): void

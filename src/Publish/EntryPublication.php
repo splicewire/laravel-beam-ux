@@ -648,9 +648,23 @@ class EntryPublication
         // HEAD; if the pin save (or the mirror) then failed on its own, the row was left history-bearing and pin-less,
         // which every later baseline() reads as an unpublished draft and skips, so it could never be repaired. Rolled
         // back together, a failure leaves the row exactly as it was and a retry pins it.
-        $entry->getConnection()->transaction(
-            fn () => $this->pinAndCompile($entry, $this->versions->snapshot($particle, 'baseline'), false, $mirror),
-        );
+        //
+        // The disk mirror is not transactional, so it waits for the commit (beam-docs-satellite#72, box 6). recordDraft(),
+        // publish() and writeImmediate() call this inside their own transaction and keep writing after it; a later
+        // refusal rolls the pin back, and a mirror written here would have put the body on disk anyway. The frozen
+        // snapshot is what is mirrored, as initializeBaseline() does: by commit time the caller has overwritten the
+        // working copy.
+        $entry->getConnection()->transaction(function () use ($entry, $particle, $mirror) {
+            $version = $this->versions->snapshot($particle, 'baseline');
+            $this->pinAndCompile($entry, $version, false, false);
+            if ($mirror) {
+                $snapshot = clone $entry;
+                $body = $version->snapshot['payload'];
+                $entry->getConnection()->afterCommit(function () use ($snapshot, $body) {
+                    $this->mirror->mirror($snapshot, $this->placements->resolve($snapshot)->pathFor($snapshot), $body);
+                });
+            }
+        });
     }
 
     /**
@@ -936,10 +950,19 @@ class EntryPublication
         $entry->setAttribute('published_version', (string) $version->id);
         $entry->save();
         if ($mirror) {
-            $this->mirror->mirror($entry, $this->placements->resolve($entry)->pathFor($entry), $body);
-            if (($moved = $this->moved($before, $entry)) !== null) {
-                $this->mirror->removeIfUnchanged($moved['path'], $moved['bytes']);
-            }
+            // beam-docs-satellite#72 box 6: the disk is not transactional, and this path inherits its caller's
+            // transaction (make-editable, publish). The write and the moved-file cleanup wait for the outermost
+            // commit and use the body frozen here; with no transaction open they run at once. Within one transaction
+            // level, callbacks run in registration order, so a later publish at the same level lands its newer body
+            // last. Laravel runs callbacks merged up from a nested level before the parent level's earlier ones.
+            $snapshot = clone $entry;
+            $moved = $this->moved($before, $entry);
+            $entry->getConnection()->afterCommit(function () use ($snapshot, $body, $moved) {
+                $this->mirror->mirror($snapshot, $this->placements->resolve($snapshot)->pathFor($snapshot), $body);
+                if ($moved !== null) {
+                    $this->mirror->removeIfUnchanged($moved['path'], $moved['bytes']);
+                }
+            });
         }
         app(CompileEntryBody::class)->artifacts()->prune($entry->refresh());
 
@@ -1049,11 +1072,14 @@ class EntryPublication
                 ? null
                 : $this->drivers->resolveOnEntryConnection($entry)->read((string) $entry->particle_id);
 
-            $this->mirror->mirror(
-                $entry,
-                $this->placements->resolve($entry)->pathFor($entry),
-                $item?->body ?? [],
-            );
+            // beam-docs-satellite#72 box 6: frozen now, written on the outermost commit (at once with no transaction
+            // open), so a rolled-back caller (make-editable, a seeder) leaves no file. The compile below reads the
+            // version store or the particle driver, never this file, so it does not wait for the write.
+            $snapshot = clone $entry;
+            $body = $item?->body ?? [];
+            $entry->getConnection()->afterCommit(function () use ($snapshot, $body) {
+                $this->mirror->mirror($snapshot, $this->placements->resolve($snapshot)->pathFor($snapshot), $body);
+            });
         }
 
         try {

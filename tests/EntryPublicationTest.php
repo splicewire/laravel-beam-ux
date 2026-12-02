@@ -4747,6 +4747,62 @@ class EntryPublicationTest extends TestCase
         $this->assertSame(1, $this->versionRows($entry));
     }
 
+    /**
+     * beam-docs-satellite#72 box 6: baseline() mirrored synchronously inside its transaction, and its author callers
+     * (recordDraft, publish, writeImmediate) keep writing in an outer one. A refusal after baseline() rolled the pin
+     * and the snapshot back but left the body on the mirror disk. The mirror now waits for the outermost commit.
+     *
+     * Mutation: mirroring inside the transaction again (pinAndCompile's `$mirror` back to true) fails the first test,
+     * because the faked disk is not rolled back; the second shows the deferred mirror still lands on commit.
+     */
+    public function test_a_baseline_rolled_back_by_its_outer_transaction_leaves_no_mirror_file(): void
+    {
+        Storage::fake('mirror');
+        config(['beam.ux.storage.mirror_disk' => 'mirror']);
+        $this->app->forgetInstance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class);
+        $this->app->forgetInstance(EntryPublication::class);
+        $entry = $this->pageWithUnversionedBody(self::BODY_ONE);
+        $this->assertSame([], Storage::disk('mirror')->allFiles(), 'the fixture mirrored before the test began');
+
+        try {
+            $entry->getConnection()->transaction(function () use ($entry) {
+                app(EntryPublication::class)->baseline($entry->fresh(), mirror: true);
+                $this->assertSame([], Storage::disk('mirror')->allFiles(), 'the baseline mirrored before the outer commit');
+
+                throw new \RuntimeException('a later write in the same save refused');
+            });
+            $this->fail('the forced rollback was swallowed');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('a later write in the same save refused', $e->getMessage());
+        }
+
+        $this->assertNull($entry->fresh()->published_version, 'the pin outlived the rollback');
+        $this->assertSame(0, $this->versionRows($entry), 'the baseline snapshot outlived the rollback');
+        $this->assertSame([], Storage::disk('mirror')->allFiles(), 'a rolled-back baseline put its body on the mirror disk');
+    }
+
+    public function test_a_committed_baseline_still_mirrors_its_snapshot_after_the_commit(): void
+    {
+        Storage::fake('mirror');
+        config(['beam.ux.storage.mirror_disk' => 'mirror']);
+        $this->app->forgetInstance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class);
+        $this->app->forgetInstance(EntryPublication::class);
+        $entry = $this->pageWithUnversionedBody(self::BODY_ONE);
+
+        $entry->getConnection()->transaction(function () use ($entry) {
+            app(EntryPublication::class)->baseline($entry->fresh(), mirror: true);
+            $this->assertSame([], Storage::disk('mirror')->allFiles(), 'the baseline mirrored before the outer commit');
+        });
+
+        $this->assertNotNull($entry->fresh()->published_version);
+        $this->assertSame(1, $this->versionRows($entry));
+        $this->assertCount(1, Storage::disk('mirror')->allFiles(), 'the committed baseline was never mirrored');
+        $fresh = $entry->fresh();
+        $payload = app(\Rushing\Versioning\Contracts\VersionStore::class)->version($fresh->particle, (string) $fresh->published_version)->snapshot['payload'];
+        $this->assertSame(app(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class)->bytes($fresh, $payload),
+            Storage::disk('mirror')->get(Storage::disk('mirror')->allFiles()[0]), 'the mirror wrote other bytes than the frozen snapshot');
+    }
+
     public function test_a_central_entry_under_a_tenant_default_rolls_its_snapshot_back_with_a_failed_pin_and_a_retry_pins(): void
     {
         // review-r1 R3 (2026-10-16): the supported central-entry shape, where EntryPromoter keeps the entry and its
