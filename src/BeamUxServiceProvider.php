@@ -310,6 +310,11 @@ class BeamUxServiceProvider extends PackageServiceProvider implements ChainsTrai
                 'splicewire/laravel-beam-ux',
                 Doctor\RecordPageIsolationAudit::class,
             );
+            // Advisory: names a mirror root that Release recording will refuse, before the first publish (config-sections 23).
+            $this->app->make(BeamDoctorManifest::class)->register(
+                'splicewire/laravel-beam-ux',
+                Doctor\MirrorRootRecordingAudit::class,
+            );
             $this->app->make(BeamDoctorManifest::class)->register(
                 'splicewire/laravel-beam-ux',
                 Doctor\DroppedBindingsAudit::class,

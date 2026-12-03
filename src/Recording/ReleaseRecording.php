@@ -843,9 +843,7 @@ class ReleaseRecording
     /** The configured mirror disk's name when it is a LOCAL disk (the only kind the recording writes and commits), else null. */
     private function mirrorDiskName(): ?string
     {
-        $name = config('beam.ux.storage.mirror_disk');
-
-        return is_string($name) && $name !== '' && config('filesystems.disks.'.$name.'.driver') === 'local' ? $name : null;
+        return MirrorRoot::diskName();
     }
 
     /** Configured root aliases are supported; user-resolved child paths must remain inside it. */
@@ -886,16 +884,12 @@ class ReleaseRecording
 
     private function contained(string $root, string $path): void
     {
-        $cursor = '';
-        foreach (explode('/', trim($root, '/')) as $part) {
-            if ($part === '' || $part === '.' || $part === '..') {
-                throw new RecordingFailure('path', RecordingError::PathMirrorRootMustCanonicalLocalDirectory);
-            }
-            $cursor .= '/'.$part;
-            if (is_link($cursor)) {
-                throw new RecordingFailure('path', RecordingError::PathSymlinkMirrorRootsCannotRecorded);
-            }
+        // The root half is shared with the doctor's MirrorRootRecordingAudit (config-sections 23).
+        $refusal = MirrorRoot::refusal($root);
+        if ($refusal !== null) {
+            throw new RecordingFailure('path', $refusal['error']);
         }
+        $cursor = '/'.trim($root, '/');
         foreach ($this->relativeParts($path) as $part) {
             $cursor .= '/'.$part;
             if (is_link($cursor)) {

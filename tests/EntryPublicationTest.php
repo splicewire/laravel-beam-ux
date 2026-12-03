@@ -170,7 +170,7 @@ class EntryPublicationTest extends TestCase
 
     public static function configuredMirrorRoots(): array
     {
-        return [['configured-link'], ['platform-temp-alias']];
+        return [['configured-link'], ['ancestor-link'], ['platform-temp-alias']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('configuredMirrorRoots')]
@@ -179,7 +179,13 @@ class EntryPublicationTest extends TestCase
         $root = $this->ownedFileFixtureRoot();
         mkdir($root.'/real');
         symlink($root.'/real', $root.'/configured');
-        $configured = $mode === 'configured-link' ? $root.'/configured' : rtrim(sys_get_temp_dir(), '/').'/'.basename($root).'/real';
+        // ancestor-link: the root itself is a real directory, reached through a symlinked directory above it.
+        symlink($root, $root.'/ancestor');
+        $configured = match ($mode) {
+            'configured-link' => $root.'/configured',
+            'ancestor-link' => $root.'/ancestor/real',
+            default => rtrim(sys_get_temp_dir(), '/').'/'.basename($root).'/real',
+        };
         config(['filesystems.disks.alias-mirror' => ['driver' => 'local', 'root' => $configured], 'beam.ux.storage.mirror_disk' => 'alias-mirror']);
         $this->app->forgetInstance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class);
         $entry = $this->publishedPage(self::BODY_ONE);
@@ -195,6 +201,56 @@ class EntryPublicationTest extends TestCase
         $receipt = app(\Splicewire\Beam\Ux\Recording\ReleaseRecording::class)->receipt($release);
         $this->assertNotSame('recorded', $receipt->state);
         $this->assertNull($receipt->sha);
+        if ($mode !== 'platform-temp-alias') {
+            // config-sections 23: the refusal is the mirror-root walk's, pinned by reason. platform-temp-alias is left
+            // alone: where the temp directory has no alias, that root is canonical and the receipt fails later.
+            $this->assertSame('unavailable', $receipt->state);
+            $this->assertSame('path', $receipt->error);
+        }
+    }
+
+    public function test_a_symlinked_root_records_nothing_and_its_resolved_path_records_one_commit(): void
+    {
+        // config-sections 23: the doctor's remedy, run. The same throwaway repository, first reached through a symlink
+        // beside it (the layout recording refuses), then with the disk's root set to the resolved path.
+        [$repo, $git] = $this->recordingRepository();
+        $link = dirname($repo).'/link-'.basename($repo);
+        symlink($repo, $link);
+        [, $author] = $this->releaseFixture(reviewedAndMapped: false);
+        \Illuminate\Support\Facades\Gate::define('ux.author', fn () => true);
+        (require __DIR__.'/../database/migrations/shared/create_beam_ux_release_recordings_table.php.stub')->up();
+        $recording = app(\Splicewire\Beam\Ux\Recording\ReleaseRecording::class);
+
+        $this->mirrorRootAt($link);
+        $linked = $this->publishedPage(self::BODY_ONE);
+        $base = $git(['rev-parse', 'HEAD']);
+        $state = $this->publishDraftAs($linked, $author);
+        $path = app(\Splicewire\Beam\Ux\Placement\PlacementResolver::class)->resolve($linked)->pathFor($linked);
+        $receipt = $recording->receipt(\Splicewire\Beam\Ux\Models\BeamUxRelease::findOrFail($state->release->id));
+        $this->assertSame('published', $state->release->status);
+        $this->assertSame($linked->codec()->decode(self::BODY_TWO), file_get_contents($repo.'/'.$path));
+        $this->assertSame('unavailable', $receipt->state);
+        $this->assertSame('path', $receipt->error);
+        $this->assertSame($base, $git(['rev-parse', 'HEAD']), 'a symlinked root moves no HEAD');
+
+        $resolved = realpath($link);
+        $this->assertIsString($resolved);
+        $this->mirrorRootAt($resolved);
+        $canonical = $this->publishedPage(self::BODY_ONE);
+        $base = $git(['rev-parse', 'HEAD']);
+        $state = $this->publishDraftAs($canonical, $author);
+        $receipt = $recording->receipt(\Splicewire\Beam\Ux\Models\BeamUxRelease::findOrFail($state->release->id));
+        $this->assertSame('recorded', $receipt->state, $receipt->error ?? '');
+        $this->assertSame('1', $git(['rev-list', '--count', $base.'..HEAD']));
+        $this->assertSame($receipt->sha, $git(['rev-parse', 'HEAD']));
+    }
+
+    private function mirrorRootAt(string $root): void
+    {
+        config(['filesystems.disks.recording-test.root' => $root]);
+        $this->app->forgetInstance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class);
+        $this->app->forgetInstance(EntryPublication::class);
+        \Illuminate\Support\Facades\Storage::forgetDisk('recording-test');
     }
 
     public function test_restore_rejects_known_symlink_before_creating_directories_outside_root(): void

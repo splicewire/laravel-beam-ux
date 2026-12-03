@@ -70,8 +70,13 @@ Enabled local mirrors in one normal/linked, born attached Git worktree are suppo
 uses rev-parse, including .git files. Symlinks/escapes/submodules/nested repositories/duplicates/
 case collisions, unsupported sparse/split/worktree config, locks and unfinished Git operations
 refuse Git recording. These Git eligibility rules do not suppress ordinary published mirrors.
-A configured mirror root may use a filesystem alias or symlink; each resolved child must remain
-inside that configured root. Git path/case/nested-repository/index inspection refusal still completes
+A configured mirror root may use a filesystem alias or symlink for publishing mirrors; each resolved
+child must remain inside that configured root. Such a root is never recorded: a mirror root reached
+through a symlink (the root itself or any directory above it, such as a symlinked storage/ or the
+macOS /var alias) publishes its mirrors, makes no Release commit, and leaves the Release's recording
+receipt unavailable with error path. The advisory doctor check "Mirror root Git recording"
+(MirrorRootRecordingAudit) names such a root before the first publish. The remedy is to set the
+disk's root to its resolved path. Git path/case/nested-repository/index inspection refusal still completes
 all legitimate mirrors and leaves the whole Release unrecorded. A real mirror failure remains a
 reported failure and no partial Git commit is installed. Missing/drifted mirrors are never overwritten by retry. External branch advancement is
 protected by CAS; concurrent external checkout/rebase/reset is unsupported and detected changes
