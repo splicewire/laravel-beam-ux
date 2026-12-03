@@ -30,6 +30,19 @@ final class UxRoutes
     private const BEARER_ENTRY_OPS = ['body', 'save-body', 'clear-body', 'save-draft', 'publish', 'versions', 'restore'];
 
     /**
+     * config-sections 24: the central Release calls the operator Site editor makes. "Build a Release" opens one from
+     * an entry (`create-release`); the Release panel lists them (`index`) and runs `command` on one. Nothing else of the
+     * Release surface (`show`, `readiness`, `changes`, the release files) rides the bearer group. The op asks `ux.author`
+     * on the entitlement plane, which a scoped token does not narrow; the narrowing happens in the service instead, where
+     * each member kind authorizes its subject (ReleaseService::place and ::transition), so a token scoped without that
+     * kind's ability is refused before anything is written (measured on the flagship for member, submit, approve and
+     * publish).
+     */
+    private const BEARER_RELEASE_ENTRY_OPS = ['create-release'];
+
+    private const BEARER_RELEASE_OPS = ['command'];
+
+    /**
      * @param  array<string, mixed>  $mountOptions  as `EditorRoutes::mount()`: realm, abilityOverrides,
      *                                              includeReleaseFiles, redirectsUri
      */
@@ -69,7 +82,8 @@ final class UxRoutes
 
     /**
      * The central editor surface a bearer client reads (Studio's Site section and UX builder), at `api/{root}` with
-     * `beam.ux.api.` names: the Site section's reads, the entry body ops and `refine-node`. Its own URI and name stem
+     * `beam.ux.api.` names: the Site section's reads, the entry body ops, `refine-node`, and the central Release calls
+     * (the entry `create-release` op, the Release index and its `command` op; config-sections 24). Its own URI and name stem
      * keep it apart from the session group `mount()` serves at `{root}`, which answers some of the same methods and
      * paths (Q57-1). The host wraps it in its bearer boundary (`api` + `auth:sanctum`); the package adds none.
      *
@@ -79,8 +93,9 @@ final class UxRoutes
     {
         app(Router::class)->prefix('api')->group(fn () => self::atRoot(self::BEARER_NAMES, function () use ($engineConsumption): void {
             self::siteSectionRoutes('', []);
-            Particle::ops('beam-ux-entries', 'beam-ux-entry', self::BEARER_ENTRY_OPS);
+            Particle::ops('beam-ux-entries', 'beam-ux-entry', [...self::BEARER_ENTRY_OPS, ...self::BEARER_RELEASE_ENTRY_OPS]);
             EditorRoutes::nodeActions('beam-ux-entries', $engineConsumption);
+            Particle::mount('beam-ux-releases', 'beam-ux-release')->names('beam-ux-release')->only(['index'])->ops(self::BEARER_RELEASE_OPS)->register();
         }));
     }
 
