@@ -293,6 +293,81 @@ class RealmConsoleMacroTest extends TestCase
             });
     }
 
+    public function test_a_declared_deep_root_leaf_joins_the_console_but_an_undeclared_peer_stays_on_site(): void
+    {
+        $this->assertDeclaredDeepAdmission('tenant', '', 'frame.console');
+    }
+
+    public function test_a_declared_deep_prefixed_leaf_joins_only_its_realms_console(): void
+    {
+        $this->assertDeclaredDeepAdmission('operator', '/operator', 'operator.frame.console');
+    }
+
+    public function test_a_declared_deep_nav_seat_uses_the_same_admission_source_as_the_floor(): void
+    {
+        $projector = $this->createStub(RouteContextProjector::class);
+        $projector->method('hrefs')->willReturn([]);
+        $this->app->instance(RouteContextProjector::class, $projector);
+        foreach ([['tenant', '', 'frame.console'], ['operator', '/operator', 'operator.frame.console']] as [$realm, $base, $console]) {
+            $this->seat($realm, 'deep-seat', $base.'/knowledge/graph/visualize');
+            $router = $this->router();
+            $router->beamRealmConsole($realm, ['auth']);
+            $router->beamUxSite('site/entry');
+            $match = fn (string $path) => $router->getRoutes()
+                ->match(\Illuminate\Http\Request::create($base.$path, 'GET'))->getName();
+            $this->assertSame($console, $match('/knowledge/graph/visualize'));
+            $this->assertSame('beam.ux.site.show', $match('/knowledge/graph/unlisted'));
+        }
+    }
+
+    public function test_declared_deep_paths_do_not_cross_between_two_prefixed_realms(): void
+    {
+        $this->app->make(RealmRegistry::class)->register(new RealmDefinition(key: 'board', routeBase: '/board', guard: null, central: true));
+        $projector = $this->createStub(RouteContextProjector::class);
+        $projector->method('hrefs')->willReturnCallback(fn (string $realm): array => match ($realm) {
+            'operator' => ['deep' => '/operator/knowledge/graph/visualize'],
+            'board' => ['deep' => '/board/knowledge/graph/rules'],
+            default => [],
+        });
+        $this->app->instance(RouteContextProjector::class, $projector);
+        $router = $this->router();
+        $router->beamRealmConsole('operator', ['auth']);
+        $router->beamRealmConsole('board', ['auth']);
+        $router->beamUxSite('site/entry');
+        $match = fn (string $path) => $router->getRoutes()
+            ->match(\Illuminate\Http\Request::create($path, 'GET'))->getName();
+        $this->assertSame('operator.frame.console', $match('/operator/knowledge/graph/visualize'));
+        $this->assertSame('board.frame.console', $match('/board/knowledge/graph/rules'));
+        $this->assertSame('beam.ux.site.show', $match('/board/knowledge/graph/visualize'));
+        $this->assertSame('beam.ux.site.show', $match('/operator/knowledge/graph/rules'));
+    }
+
+    private function assertDeclaredDeepAdmission(string $realm, string $base, string $console): void
+    {
+        $projector = $this->createStub(RouteContextProjector::class);
+        $projector->method('hrefs')->willReturnCallback(fn (string $requested): array => $requested === $realm
+            ? [
+                'knowledge.graph.visualize' => $base.'/knowledge/graph/visualize',
+                'knowledge.graph.concept' => $base.'/knowledge/graph/concepts/:id',
+                'knowledge.graph.literal' => $base.'/knowledge/graph/a.b',
+            ] : []);
+        $this->app->instance(RouteContextProjector::class, $projector);
+        $router = $this->router();
+        $router->beamRealmConsole($realm, ['auth', 'verified']);
+        $router->beamUxSite('site/entry');
+        $match = fn (string $path) => $router->getRoutes()
+            ->match(\Illuminate\Http\Request::create($base.$path, 'GET'))->getName();
+
+        $this->assertSame($console, $match('/knowledge/graph/visualize'));
+        $this->assertSame($console, $match('/knowledge/graph/concepts/record-123'));
+        $this->assertSame($console, $match('/knowledge/graph/a.b'));
+        $this->assertSame('beam.ux.site.show', $match('/knowledge/graph/axb'));
+        $this->assertSame('beam.ux.site.show', $match('/knowledge/graph/concepts/record-123/unlisted'));
+        $this->assertSame($console, $match('/knowledge/record'), 'Keep the existing first-segment plus one floor.');
+        $this->assertSame('beam.ux.site.show', $match('/knowledge/graph/unlisted'));
+        $this->assertSame('beam.ux.site.show', $match('/knowledge/graph/visualize/unlisted'));
+    }
+
     private function router(): Router
     {
         return new Router($this->app['events'], $this->app);

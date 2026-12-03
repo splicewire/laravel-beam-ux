@@ -95,11 +95,11 @@ trait WiresRealmConsole
             }
 
             if ($base === '') {
-                $segments = RealmConsoleSegments::for($realm, '');
-                if ($segments !== []) {
+                $constraint = RealmConsoleSegments::constraint($realm, '');
+                if ($constraint !== null) {
                     $router->get('{frameRoute}', fn () => app(EntryRenderer::class)->render($page, []))
                         ->middleware($middleware)
-                        ->where('frameRoute', '('.implode('|', array_map(fn (string $s): string => preg_quote($s, '/'), $segments)).')(\/[^\/]+)?')
+                        ->where('frameRoute', $constraint)
                         ->name('frame.console');
                 }
 
@@ -120,9 +120,9 @@ trait WiresRealmConsole
                         ->defaults('realm', $realm)
                         ->name('manifest');
 
-                    $segments = RealmConsoleSegments::for($realm, $base);
+                    $constraint = RealmConsoleSegments::constraint($realm, $base);
 
-                    if ($segments === []) {
+                    if ($constraint === null) {
                         return;
                     }
 
@@ -131,7 +131,7 @@ trait WiresRealmConsole
                         'basename' => '/'.$base,
                         'manifestUrl' => '/'.$base.'/frame/manifest',
                     ])->toArray()))
-                        ->where('frameRoute', '('.implode('|', array_map(fn (string $s): string => preg_quote($s, '/'), $segments)).')(\/[^\/]+)?')
+                        ->where('frameRoute', $constraint)
                         ->name('console');
                 });
             });
