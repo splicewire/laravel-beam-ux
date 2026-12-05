@@ -139,6 +139,21 @@ class ContainmentTest extends TestCase
         $this->assertSame('Discover Songs', $discover->title);
     }
 
+    public function test_a_hand_constructed_projector_hides_unmanaged_pages_while_review_is_required(): void
+    {
+        // Launch 223 (root ruling 2026-11-25, fail closed), build-qa REVISE: a projector built without a publish
+        // gate must give the same answer the default gate gives an unmanaged entry. With review on that is hidden,
+        // or `new NavProjector` would be a back door around the gate.
+        BeamUxEntry::create(['slug' => 'legacy', 'type' => UxType::Page, 'segment' => '/legacy']);
+
+        config()->set('beam.ux.releases.review_required', true);
+        $this->assertCount(0, (new NavProjector)->project('site')->items);
+
+        // Review off: the optional-workflow fallback holds, so the unmanaged page is visible.
+        config()->set('beam.ux.releases.review_required', false);
+        $this->assertSame('/legacy', (new NavProjector)->project('site')->items[0]->href);
+    }
+
     public function test_non_page_entries_are_excluded_from_the_nav_projection(): void
     {
         // A template shares the default realm but has NO route — it must never surface as a nav
