@@ -26,7 +26,8 @@ trait WiresEntryWorkflow
      * entry is unmanaged (no state machine) until a host binds its `type` on the
      * {@see WorkflowBindingRegistry}. Guarded on the sibling
      * `laravel-beam-workflows` engine being installed, so beam-ux still boots without it (the
-     * publish gate then simply reports every entry unmanaged ⇒ published).
+     * publish gate then simply reports every entry unmanaged ⇒ published with review off, hidden while review is
+     * required: launch 223).
      */
     #[Chained('boot', order: 20)]
     protected function registerEntryWorkflow(): void

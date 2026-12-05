@@ -32,7 +32,7 @@ trait WiresSitemap
      * The two gate ports:
      *  - {@see EntryPublishGate} → {@see WorkflowMarkingPublishGate} (S6, real): reads
      *    the entry's persisted `workflow_marking`. An unmanaged entry (no binding) is
-     *    published; a managed entry is public only at the published marking. This
+     *    published with review off and hidden while review is required (launch 223); a managed entry is public only at the published marking. This
      *    replaces the S4/S5 `AlwaysPublishedGate` stub, which is now deleted. Still
      *    re-bindable by a host.
      *  - {@see EntryEntitlementGate} → {@see PublicEntitlementGate} (every entry

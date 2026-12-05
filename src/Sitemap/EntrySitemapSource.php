@@ -29,7 +29,8 @@ use Splicewire\Beam\Ux\Type\UxType;
  *  2. **Published marking** — {@see EntryPublishGate}. Wired in S6: the default
  *     {@see WorkflowMarkingPublishGate} reads the entry's persisted
  *     `workflow_marking` (a managed entry is public only at its published place; an
- *     unmanaged entry — no binding — stays published). A host may re-bind the port.
+ *     unmanaged entry — no binding — stays published with review off, and is hidden while
+ *     `beam.ux.releases.review_required` is on: launch 223). A host may re-bind the port.
  *  3. **Entitlement** — {@see EntryEntitlementGate}. Never leak gated content; the
  *     default {@see PublicEntitlementGate} treats every entry as public, a gating
  *     host re-binds it.

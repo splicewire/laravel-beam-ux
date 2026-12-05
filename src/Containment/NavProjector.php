@@ -58,8 +58,9 @@ class NavProjector
      * The access resolver defaults to the OOTB {@see TokenAccessGate} rather than to null-means-open:
      * a hand-constructed projector must still gate, or the leak this class was fixed for returns
      * through the back door. The publish gate stays nullable because its default binding needs the
-     * composed-down beam-workflows `LifecycleService`; unset, every entry counts as published —
-     * exactly what {@see WorkflowMarkingPublishGate} itself reports for an unmanaged entry, so the
+     * composed-down beam-workflows `LifecycleService`; unset, every entry is answered as unmanaged —
+     * exactly what {@see WorkflowMarkingPublishGate} itself reports for an unmanaged entry (published with
+     * review off, hidden while `beam.ux.releases.review_required` is on: launch 223, fail closed), so the
      * degrade is the same answer rather than a second policy.
      */
     public function __construct(
@@ -92,8 +93,9 @@ class NavProjector
             ->where('type', UxType::Page->value);
 
         // The publish filter, pushed into the query where it is provably free and provably safe: the
-        // marking is a column, and the DEFAULT binding's answer is a pure function of it (null/unmanaged
-        // or the published marking). A host that re-bound the port may publish on some other basis and
+        // marking is a column, and the DEFAULT binding never publishes an entry outside this predicate (null/
+        // unmanaged or the published marking; with review on it also hides the unmanaged ones, which the
+        // in-memory pass below enforces), so the prefilter only narrows the load. A host that re-bound the port may publish on some other basis and
         // could be MORE permissive than this predicate, so the prefilter is applied only for the default
         // binding — the in-memory pass below asks the bound gate either way and is the real authority.
         if ($this->publish instanceof WorkflowMarkingPublishGate
@@ -143,6 +145,15 @@ class NavProjector
     }
 
     /**
+     * The bound gate's answer, or — with no gate bound — the default gate's answer for an unmanaged entry, read
+     * per request like every other `review_required` read (launch 223).
+     */
+    private function isPublished(BeamUxEntry $entry): bool
+    {
+        return $this->publish?->isPublished($entry) ?? ! config('beam.ux.releases.review_required', false);
+    }
+
+    /**
      * Recursively build the nav nodes for one parent level. `$trail` is the root-first ancestor chain so
      * each node's URL is composed via {@see UrlResolver::resolveChain()} without re-walking parents —
      * and so the access pass evaluates the conjunction over a chain it already holds.
@@ -170,7 +181,7 @@ class NavProjector
 
         $visible = $all
             ->where('parent_id', $parentId)
-            ->reject(fn (BeamUxEntry $entry) => $this->publish !== null && ! $this->publish->isPublished($entry)
+            ->reject(fn (BeamUxEntry $entry) => ! $this->isPublished($entry)
                 && ! $preview?->admitsDraft((string) $entry->getKey()))
             ->reject(fn (BeamUxEntry $entry) => ! $this->access->canList($actor, [...$trail, $entry]));
 
