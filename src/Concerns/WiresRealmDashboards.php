@@ -4,6 +4,7 @@ namespace Splicewire\Beam\Ux\Concerns;
 
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Authenticatable;
+use LogicException;
 use Rushing\Popcorn\Concerns\Chained;
 use Splicewire\Beam\Accounts\Contracts\TeamContract;
 use Splicewire\Beam\Accounts\Facades\BeamAccounts;
@@ -116,7 +117,6 @@ trait WiresRealmDashboards
                 // list is the place to open it. The router emits a `mounts: 'list'` leaf and no
                 // `:id` twin off these two flags.
                 showable: false,
-                frame: true,
             ), [$realm], by: 'splicewire/laravel-beam-ux');
         }
     }
@@ -141,6 +141,12 @@ trait WiresRealmDashboards
                     continue;
                 }
 
+                // An overview is framed because it is labelled; an unlabelled one would silently drop
+                // out of navigation, so refuse it at boot.
+                if ($section->label === '') {
+                    throw new LogicException("Section overview [{$key}] needs a non-empty NavSection label: an overview is framed by its label.");
+                }
+
                 $this->defineSectionOverviewAbility($section);
 
                 $registry->register(new ParticleResource(
@@ -154,7 +160,6 @@ trait WiresRealmDashboards
                     readOnly: true,
                     editable: false,
                     showable: false,
-                    frame: true,
                 ), [$realm], by: 'splicewire/laravel-beam-ux');
             }
         }

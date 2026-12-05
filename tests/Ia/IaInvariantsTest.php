@@ -388,7 +388,6 @@ class IaInvariantsTest extends TestCase
             key: 'i6-resources',
             backing: I6FeedBacking::class,
             data: I6ResourceData::class,
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);

@@ -180,6 +180,24 @@ class SectionOverviewTest extends TestCase
         $this->assertFalse($this->app->make(ParticleResourceRegistry::class)->has('operator-platform-overview'));
     }
 
+    public function test_a_flagged_section_with_an_empty_label_is_refused_at_boot_naming_its_overview(): void
+    {
+        // herd-frame-convergence ticket 17: framing is a non-empty label, so an unlabelled overview would drop out of
+        // navigation without a word. Boot refuses it instead.
+        $this->app->make(NavSectionRegistry::class)->register(new NavSection(
+            key: 'bare', realm: 'operator', label: '', icon: 'ChartBar', href: '/operator/bare', order: 30,
+            entitlement: null, permission: null, audience: NavAudience::Product,
+            static: [['title' => 'Static', 'href' => '/operator/ov-static', 'routeName' => 'ov-static.index']],
+            overview: true,
+        ), by: self::class);
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('Section overview [operator-bare-overview] needs a non-empty NavSection label');
+
+        (new \ReflectionMethod($this->app->getProvider(\Splicewire\Beam\Ux\BeamUxServiceProvider::class), 'registerSectionOverviews'))
+            ->invoke($this->app->getProvider(\Splicewire\Beam\Ux\BeamUxServiceProvider::class));
+    }
+
     public function test_cards_and_tiles_are_confined_to_the_section_with_a_static_child_included(): void
     {
         $this->flag();
