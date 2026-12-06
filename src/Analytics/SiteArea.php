@@ -27,7 +27,9 @@ use Splicewire\Beam\Ux\Diagnostics\DiagnosticsAbility;
  *    `publishedReadable` (Tenant);
  *  - Indexed pages = Sitemap health `filter[type]=page&filter[indexed]=true` (Install), or a Site map row the feed lists,
  *    `search.listed` (Tenant);
- *  - Sitemap issues = published pages the feed leaves out, in either source;
+ *  - Sitemap issues = published pages the feed leaves out, in either source, never a realm root (site-area-sitemap-issues
+ *    01): in Install scope that is Sitemap health `filter[published]=true&filter[indexed]=false` less its `realms`-namespace
+ *    rows, which are published but never sitemap candidates;
  *  - Redirects = the Redirects list (Install), or, labelled **Redirects to your pages**, the sum of the Site map rows'
  *    inbound `redirects.count` (Tenant, analytics-area 29): the Redirects that lead to one of the tenant's own pages, each
  *    counted once, at the page its guest walk reaches, or, when the walk stops short (a dead end, a loop, too long), at
@@ -76,7 +78,10 @@ final class SiteArea implements AnalyticsArea
 
                 $figures[] = new AnalyticsFigureData(id: 'published', label: __('beam-ux::analytics.site.figures.published'), value: count($published), href: $href);
                 $figures[] = new AnalyticsFigureData(id: 'indexed', label: __('beam-ux::analytics.site.figures.indexed'), value: count(array_filter($pages, fn (array $row): bool => ($row['indexed'] ?? false) === true)), href: $href);
-                $figures[] = new AnalyticsFigureData(id: 'sitemap-issues', label: __('beam-ux::analytics.site.figures.sitemap-issues'), value: count(array_filter($published, fn (array $row): bool => ($row['indexed'] ?? true) === false)), href: $href);
+                // A realm root (`BeamUxEntry::rootFor()`, the `realms` namespace) is born published but is infrastructure, never
+                // a sitemap candidate, so it is never a sitemap issue (site-area-sitemap-issues 01). It still counts as
+                // published. The tenant branch never sees one: the Site map's rows leave realm roots out.
+                $figures[] = new AnalyticsFigureData(id: 'sitemap-issues', label: __('beam-ux::analytics.site.figures.sitemap-issues'), value: count(array_filter($published, fn (array $row): bool => ($row['indexed'] ?? true) === false && ($row['namespace'] ?? null) !== 'realms')), href: $href);
             }
         } else {
             $pages = $this->destinations->rows(self::SITE_MAP);
