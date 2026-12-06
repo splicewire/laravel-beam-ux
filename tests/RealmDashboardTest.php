@@ -751,8 +751,8 @@ class RealmDashboardTest extends TestCase
             'tenant' => ['gizmos', 'saved-filters'],
         ]);
         $team = new DashTeam(roles: [
-            70 => \Splicewire\Beam\Accounts\Enums\Role::Owner,
-            8 => \Splicewire\Beam\Accounts\Enums\Role::Member,
+            70 => new \Splicewire\Beam\Accounts\Roles\RoleDefinition('owner', 'Owner', false, true, true),
+            8 => new \Splicewire\Beam\Accounts\Roles\RoleDefinition('member', 'Member', true, true, false),
         ]);
         $this->app['config']->set('beam.accounts.teams.resolver', fn () => $team);
 
@@ -788,8 +788,8 @@ class RealmDashboardTest extends TestCase
             $this->assertNotContains('saved-filters', $routed);
             if (in_array($principal, ['owner', 'member'], true)) {
                 $this->assertSame(
-                    \Splicewire\Beam\Accounts\Enums\Role::from($principal),
-                    $team->memberRole($actor),
+                    $principal,
+                    $team->memberRole($actor)?->key,
                     "The {$principal} fixture must really hold that tenant role.",
                 );
                 $this->assertNotEmpty($routed, "The seated tenant {$principal} must retain a populated realm-blind routeContext.");
@@ -920,15 +920,17 @@ class DashTeam implements \Splicewire\Beam\Accounts\Contracts\TeamContract
 {
     /**
      * @param  list<int>  $seats
-     * @param  array<int, \Splicewire\Beam\Accounts\Enums\Role>  $roles
+     * @param  array<int, \Splicewire\Beam\Accounts\Roles\RoleDefinition>  $roles
      */
     public function __construct(private array $seats = [], private array $roles = []) {}
 
-    public function memberRole(\Illuminate\Contracts\Auth\Authenticatable $user): ?\Splicewire\Beam\Accounts\Enums\Role
+    public function memberRole(\Illuminate\Contracts\Auth\Authenticatable $user): ?\Splicewire\Beam\Accounts\Roles\RoleDefinition
     {
         $key = $user->getAuthIdentifier();
 
-        return $this->roles[$key] ?? (in_array($key, $this->seats, true) ? \Splicewire\Beam\Accounts\Enums\Role::Member : null);
+        return $this->roles[$key] ?? (in_array($key, $this->seats, true)
+            ? new \Splicewire\Beam\Accounts\Roles\RoleDefinition('member', 'Member', true, true, false)
+            : null);
     }
 
     public function teamKey(): int|string
@@ -946,7 +948,7 @@ class DashTeam implements \Splicewire\Beam\Accounts\Contracts\TeamContract
         return $this->memberRole($user) !== null;
     }
 
-    public function assignMember(\Illuminate\Contracts\Auth\Authenticatable $user, \Splicewire\Beam\Accounts\Enums\Role $role): void {}
+    public function assignMember(\Illuminate\Contracts\Auth\Authenticatable $user, \Splicewire\Beam\Accounts\Roles\RoleDefinition $role): void {}
 
     public function removeMember(\Illuminate\Contracts\Auth\Authenticatable $user): void {}
 

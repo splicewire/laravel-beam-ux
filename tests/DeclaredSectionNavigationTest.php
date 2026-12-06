@@ -331,12 +331,14 @@ final class SectionNavigationTeam implements \Splicewire\Beam\Accounts\Contracts
         return in_array($user->getAuthIdentifier(), $this->memberIds, true);
     }
 
-    public function memberRole(\Illuminate\Contracts\Auth\Authenticatable $user): ?\Splicewire\Beam\Accounts\Enums\Role
+    public function memberRole(\Illuminate\Contracts\Auth\Authenticatable $user): ?\Splicewire\Beam\Accounts\Roles\RoleDefinition
     {
-        return $this->hasMember($user) ? \Splicewire\Beam\Accounts\Enums\Role::Member : null;
+        return $this->hasMember($user)
+            ? new \Splicewire\Beam\Accounts\Roles\RoleDefinition('member', 'Member', true, true, false)
+            : null;
     }
 
-    public function assignMember(\Illuminate\Contracts\Auth\Authenticatable $user, \Splicewire\Beam\Accounts\Enums\Role $role): void {}
+    public function assignMember(\Illuminate\Contracts\Auth\Authenticatable $user, \Splicewire\Beam\Accounts\Roles\RoleDefinition $role): void {}
 
     public function removeMember(\Illuminate\Contracts\Auth\Authenticatable $user): void {}
 
