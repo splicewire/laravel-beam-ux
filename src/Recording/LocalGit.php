@@ -323,7 +323,20 @@ class LocalGit
             file_put_contents($work.'/commondir', $this->common."\n");
         }
 
-        return ['GIT_DIR' => $work, 'GIT_COMMON_DIR' => $this->common, 'GIT_WORK_TREE' => $this->root, 'GIT_INDEX_FILE' => $work.'/index'];
+        $env = ['GIT_DIR' => $work, 'GIT_COMMON_DIR' => $this->common, 'GIT_WORK_TREE' => $this->root, 'GIT_INDEX_FILE' => $work.'/index'];
+        $privateHead = $this->run($this->root, ['rev-parse', '--verify', 'HEAD'], $env);
+        if ($privateHead !== $base) {
+            // Reusing a preparation after the branch advances must commit from the explicit tree base, not the old
+            // private HEAD. Advance it only when that old tip is already reachable from the selected base, preserving
+            // any candidate that would otherwise be orphaned by a forced or divergent parent change.
+            $ancestor = $this->process($this->root, ['merge-base', '--is-ancestor', $privateHead, $base], $env);
+            if ($ancestor->run() !== 0) {
+                throw new RecordingFailure('recovery-required', RecordingError::RecoveryRequiredBranchMovedWithoutSavedRecordingNo);
+            }
+            $this->run($this->root, ['update-ref', 'HEAD', $base, $privateHead], $env);
+        }
+
+        return $env;
     }
 
     /** Git names are NUL-delimited; filesystem/index state need not retain the parent spelling. */

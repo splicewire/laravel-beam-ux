@@ -599,7 +599,29 @@ class EntryPublication
     /** Programmatic author save: retain its written draft, but never publish a failed compile. */
     public function publishAuthoredBody(BeamUxEntry $entry, ?string $label = null): ?string
     {
-        return $this->publishWorkingCopy($entry, $label, true);
+        try {
+            return $this->publishWorkingCopy($entry, $label, true);
+        } catch (\Throwable $failure) {
+            $this->mirrorPinnedBaseline($entry->fresh());
+
+            throw $failure;
+        }
+    }
+
+    /** Keep the live baseline available on disk when the first authored publish refuses after its pin committed. */
+    private function mirrorPinnedBaseline(BeamUxEntry $entry): void
+    {
+        $particle = $this->particle($entry);
+        $pin = $this->publishedVersionId($entry);
+        $version = $particle === null || $pin === null ? null : $this->versions->version($particle, $pin);
+        $body = $version?->snapshot['payload'] ?? null;
+
+        if ($version?->label !== 'baseline' || ! is_array($body)) {
+            return;
+        }
+
+        $snapshot = clone $entry;
+        $this->mirror->mirror($snapshot, $this->placements->resolve($snapshot)->pathFor($snapshot), $body);
     }
 
     private function publishWorkingCopy(BeamUxEntry $entry, ?string $label, bool $requireCompiled, bool $mirror = true): ?string
@@ -682,13 +704,16 @@ class EntryPublication
 
         $written = app(\Splicewire\Beam\Ux\Components\AuthoredComponents::class)->reservationTransaction($entry->getConnection(), function () use ($entry, $body): array {
             $locked = $entry->newQuery()->lockForUpdate()->findOrFail($entry->getKey());
+            // An immediate publish mirrors its final body in publishWritten(); mirroring this frozen baseline as
+            // well writes twice. Under review, the authored body remains a draft, so preserve the baseline guests see.
+            $mirrorBaseline = $this->reviewRequired();
             if ($locked->particle_id === null) {
-                $this->initializeBaseline($locked, mirror: true);
+                $this->initializeBaseline($locked, mirror: $mirrorBaseline);
             } else {
                 if ($this->particle($locked) === null) {
                     throw \Splicewire\Beam\Localization\CodedValidationException::for('body', EntryError::ParticleMissing);
                 }
-                $this->baseline($locked, mirror: true);
+                $this->baseline($locked, mirror: $mirrorBaseline);
             }
 
             return $this->write($locked, $body);

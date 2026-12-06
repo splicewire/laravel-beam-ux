@@ -5062,6 +5062,55 @@ class EntryPublicationTest extends TestCase
         $this->assertTrue($state->versions[0]->isPublished);
     }
 
+    public function test_an_immediate_save_mirrors_the_final_body_once(): void
+    {
+        Storage::fake('mirror');
+        config(['beam.ux.storage.mirror_disk' => 'mirror']);
+        $mirror = new class(Storage::disk('mirror')) extends \Splicewire\Beam\Ux\Storage\PlacedDiskMirror
+        {
+            public int $calls = 0;
+
+            public function mirror(BeamUxEntry $entry, string $path, array $body): bool
+            {
+                $this->calls++;
+
+                return parent::mirror($entry, $path, $body);
+            }
+        };
+        $this->app->instance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class, $mirror);
+        $this->app->forgetInstance(EntryPublication::class);
+        $entry = $this->pageWithUnversionedBody(self::BODY_ONE);
+
+        EntryBodySaveOp::handle($entry, $this->saveRequest(self::BODY_TWO), actor: null);
+
+        $this->assertSame(1, $mirror->calls);
+        $this->assertSame(self::BODY_TWO, app(EntryPublication::class)->publishedBodyOf($entry->fresh()));
+    }
+
+    public function test_a_first_immediate_save_that_fails_compiling_keeps_the_pinned_baseline_in_the_mirror(): void
+    {
+        Storage::fake('mirror');
+        config(['beam.ux.storage.mirror_disk' => 'mirror']);
+        $this->app->forgetInstance(\Splicewire\Beam\Ux\Storage\PlacedDiskMirror::class);
+        $entry = $this->pageWithUnversionedBody(self::BODY_ONE);
+        PublicationFakeCompiler::$compileCalls = 0;
+        PublicationFakeCompiler::$failOnCall = 2; // baseline compiles; final authored publish refuses.
+
+        try {
+            EntryBodySaveOp::handle($entry, $this->saveRequest(self::BODY_TWO), actor: null);
+            $this->fail('the final authored compile must fail');
+        } catch (CompilationFailed) {
+            $publication = app(EntryPublication::class);
+            $this->assertSame(self::BODY_ONE, $publication->publishedBodyOf($entry->fresh()), 'the baseline remains pinned');
+            $files = Storage::disk('mirror')->allFiles();
+            $this->assertCount(1, $files, 'the baseline pin must have a mirror after the final publish fails');
+            $this->assertSame($entry->fresh()->codec()->decode(self::BODY_ONE), Storage::disk('mirror')->get($files[0]));
+        } finally {
+            PublicationFakeCompiler::$compileCalls = 0;
+            PublicationFakeCompiler::$failOnCall = null;
+        }
+    }
+
     public function test_a_ref_that_names_no_version_of_this_entry_is_a_422_on_ref(): void
     {
         $entry = $this->publishedPage(self::BODY_ONE);
@@ -5749,6 +5798,10 @@ class PublicationFakeCompiler implements EntryBodyCompiler
 {
     public static bool $fails = false;
 
+    public static int $compileCalls = 0;
+
+    public static ?int $failOnCall = null;
+
     public function handles(BeamUxEntry $entry): bool
     {
         return in_array($entry->format?->value, ['mdx', 'tsx'], true);
@@ -5756,7 +5809,8 @@ class PublicationFakeCompiler implements EntryBodyCompiler
 
     public function compile(BeamUxEntry $entry, string $source): string
     {
-        if (self::$fails) {
+        self::$compileCalls++;
+        if (self::$fails || self::$compileCalls === self::$failOnCall) {
             throw CompilationFailed::for($entry, 'the fake compiler was told to fail.');
         }
 

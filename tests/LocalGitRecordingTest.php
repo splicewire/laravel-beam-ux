@@ -168,6 +168,55 @@ class LocalGitRecordingTest extends TestCase
         }
     }
 
+    public function test_reused_preparation_commits_only_the_manifest_delta_on_the_requested_parent(): void
+    {
+        $git = new LocalGit($this->repo);
+        $firstBase = $git->head();
+        $firstManifest = $this->manifest('member.css', "first release\n");
+        $firstTree = $git->tree($this->work, $firstBase, $firstManifest);
+        $first = $git->commit($this->work, $firstBase, "First release\n\nBeam-UX-Recording: first");
+        $git->verify($first, $firstBase, $firstTree, $firstManifest, 'first');
+        $git->install($first, $firstBase);
+
+        // A normal developer commit advances the selected parent and introduces an unrelated path.
+        file_put_contents($this->repo.'/outsider.tsx', "outside the release\n");
+        $this->git(['add', '--', 'outsider.tsx']);
+        $this->git(['commit', '-m', 'external advance']);
+        $secondBase = $git->head();
+        $secondManifest = $this->manifest('member.css', "second release\n");
+        $secondTree = $git->tree($this->work, $secondBase, $secondManifest);
+        $second = $git->commit($this->work, $secondBase, "Second release\n\nBeam-UX-Recording: second");
+
+        $parent = $this->git(['show', '-s', '--format=%P', $second]);
+        $changed = array_values(array_filter(explode("\0", $this->git(['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', $second]))));
+        $this->assertSame(['parent' => $secondBase, 'changed' => ['member.css']],
+            ['parent' => $parent, 'changed' => $changed], 'the commit uses the selected parent and contains only the Release manifest delta');
+        $git->verify($second, $secondBase, $secondTree, $secondManifest, 'second');
+    }
+
+    public function test_reused_preparation_refuses_a_divergent_private_candidate(): void
+    {
+        $git = new LocalGit($this->repo);
+        $base = $git->head();
+        $manifest = $this->manifest('member.css', "candidate\n");
+        $tree = $git->tree($this->work, $base, $manifest);
+        $candidate = $git->commit($this->work, $base, "Candidate\n\nBeam-UX-Recording: divergent");
+        $git->verify($candidate, $base, $tree, $manifest, 'divergent');
+
+        // A forced or divergent branch move must not make the private candidate unreachable.
+        file_put_contents($this->repo.'/outsider.tsx', "external\n");
+        $this->git(['add', '--', 'outsider.tsx']);
+        $this->git(['commit', '-m', 'divergent external advance']);
+        $newBase = $git->head();
+        try {
+            $git->tree($this->work, $newBase, $manifest);
+            $this->fail('A divergent private candidate was silently discarded.');
+        } catch (RecordingFailure $failure) {
+            $this->assertSame('recovery-required', $failure->reason);
+        }
+        $this->assertSame($candidate, trim((string) file_get_contents($this->work.'/HEAD')));
+    }
+
     /**
      * Ticket 27 review (orch-peer): a pathspec that begins with `:` is magic, so `check-ignore ':(top)dir/name.mdx'`
      * answers for `dir/name.mdx` and calls an ignored file "not ignored" (exit 1). Every magic shape is checked
