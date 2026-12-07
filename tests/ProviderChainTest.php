@@ -90,6 +90,9 @@ class ProviderChainTest extends TestCase
         // Added by frame-foundation (30dffcf) at order 53: the opt-in `Route::beamUxHome()` macro. A macro definition
         // reads nothing at boot, so it sits beside the other route macros. The boot count moved 15 -> 16 with it.
         'bootHomeMacro',
+        // Added by herd-frame-convergence 07 at order 54: the `Route::beamRealmSocket()` macro, a realm's frame socket
+        // in one host line. A macro definition reads nothing at boot. The boot count moved 17 -> 18 with it.
+        'bootRealmSocketMacro',
         // Added 2026-09-05 with the FrameResourcesInvocable lift: the collector that attaches a
         // resource declaring `section:` to its nav seat was host code at exactly one host. Registering
         // it here means any host gets it. `order: 55` seats it between `bootPublicRouteMacro` (50) and
@@ -166,9 +169,9 @@ class ProviderChainTest extends TestCase
         // nothing. This estate has found that shape four times already.
         // 13 historical links + config-sections 04's two (release kinds, publish sinks) + analytics-area 10's one
         // + config-sections 05's one (config sections). Boot: 15 historical + frame-foundation's home macro + config-sections
-        // 10b's discard link.
+        // 10b's discard link + herd-frame-convergence 07's realm socket macro.
         $this->assertCount(17, $this->chain('register'));
-        $this->assertCount(17, $this->chain('boot'));
+        $this->assertCount(18, $this->chain('boot'));
     }
 
     public function test_the_provider_declares_the_contract_so_a_detector_can_find_it(): void

@@ -35,6 +35,7 @@ use Splicewire\Beam\Ux\Concerns\WiresPlacement;
 use Splicewire\Beam\Ux\Concerns\WiresPublicSurface;
 use Splicewire\Beam\Ux\Concerns\WiresRealmConsole;
 use Splicewire\Beam\Ux\Concerns\WiresRealmDashboards;
+use Splicewire\Beam\Ux\Concerns\WiresRealmSocket;
 use Splicewire\Beam\Ux\Concerns\WiresReleaseKinds;
 use Splicewire\Beam\Ux\Concerns\WiresSitemap;
 use Splicewire\Beam\Ux\Concerns\WiresStorage;
@@ -99,6 +100,7 @@ class BeamUxServiceProvider extends PackageServiceProvider implements ChainsTrai
     use WiresPublicSurface;
     use WiresRealmConsole;
     use WiresRealmDashboards;
+    use WiresRealmSocket;
     use WiresReleaseKinds;
     use WiresSitemap;
     use WiresStorage;
