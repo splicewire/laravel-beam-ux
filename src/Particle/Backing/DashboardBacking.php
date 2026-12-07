@@ -195,7 +195,7 @@ class DashboardBacking implements Unpaged
         $seen = [];
 
         foreach ($particles->keysForRealm($this->realm) as $key) {
-            if (RealmDashboard::isKey($key, $this->realm) || isset($confined['overviews'][$key]) || ! $particles->find($key)?->isFramed()) {
+            if (RealmDashboard::isKey($key, $this->realm) || isset($confined['overviews'][$key]) || ! $particles->find($key)?->isPresented()) {
                 continue;
             }
 

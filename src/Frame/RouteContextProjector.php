@@ -212,8 +212,11 @@ class RouteContextProjector
         $keys = $this->particles->keysForRealm($realm);
         $entries = [];
 
-        foreach ($this->registry->all() as $resource) {
-            if (! in_array($resource->key, $keys, true)) {
+        // The realm is forwarded explicitly (herd-frame-convergence 17 Q1b). all() is the ADDRESSABLE set, so the
+        // presentation filter is ours: an unlabelled typed resource is reachable through Frame's socket but owns no
+        // generated page leaf.
+        foreach ($this->registry->all($realm) as $resource) {
+            if (! $resource->isPresented() || ! in_array($resource->key, $keys, true)) {
                 continue;
             }
 

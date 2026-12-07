@@ -729,6 +729,112 @@ class RealmDashboardTest extends TestCase
         );
     }
 
+    /**
+     * herd-frame-convergence 17 Q1b, read off a REAL realm-mounted manifest request: no mocked registry, the
+     * realm gate and entitlements this suite already runs, real Data fixtures.
+     *
+     * Frame's `all()` now takes the realm explicitly and returns the ADDRESSABLE set, so presentation is the
+     * caller's filter. Three facts, each with a fixture that would break it:
+     *  - `gizmos` carries an operator-only override whose `routeName` differs from its declared one. A nav
+     *    collector or route projector that called `all()` without the realm would emit `gizmos.index`, the
+     *    neutral name, and lose the label. Only the forwarded realm produces `operator-gizmos.index`.
+     *  - `ledgers` is typed (a read Data shape), unlabelled and an operator member that declares the
+     *    `platform` section. It is reachable, so the manifest lists it, but it is not presented, so it gets
+     *    no route leaf and no nav seat.
+     *  - `loose` declares no Data shape, so it is not addressable: it is absent everywhere.
+     *
+     * A member without the operator entitlement is the unauthorized-realm negative.
+     */
+    public function test_a_realm_manifest_forwards_its_realm_to_nav_and_route_context_and_seats_no_unlabelled_resource(): void
+    {
+        $registry = $this->app->make(ParticleResourceRegistry::class);
+        $registry->register(new ParticleResource(
+            key: 'ledgers', backing: DashGizmo::class, data: DashGizmoData::class, section: 'platform', navOrder: 6, readOnly: true,
+        ), by: self::class);
+        $registry->register(new ParticleResource(
+            key: 'loose', backing: DashGizmo::class, section: 'platform', navOrder: 7, readOnly: true,
+        ), by: self::class);
+        $registry->loadRealmMap(['operator' => ['ledgers', 'loose']]);
+
+        $this->app->make(\Splicewire\Beam\Realm\RealmResourceRegistry::class)->override(
+            'gizmos', 'operator', new \Splicewire\Beam\Realm\RealmResourceOverride(
+                label: 'Operator gizmos', routeName: 'operator-gizmos.index',
+            ),
+        );
+
+        $this->app['router']->get('q1b/operator/manifest', \Schemastud\Frame\Http\Controllers\FrameManifestController::class)
+            ->defaults('realm', 'operator');
+
+        $this->actingAs($this->staff());
+        $manifest = $this->getJson('q1b/operator/manifest')->assertOk()->json();
+
+        $resources = array_column($manifest['resources'], null, 'key');
+        $this->assertArrayHasKey('gizmos', $resources);
+        $this->assertSame('Operator gizmos', $resources['gizmos']['nav']['label']);
+        $this->assertArrayHasKey('ledgers', $resources, 'an authorized, typed, unlabelled member is addressable and is listed');
+        $this->assertArrayNotHasKey('loose', $resources, 'no read Data shape, so it is not addressable');
+
+        $routeNames = array_column($manifest['routeContext'], 'routeName');
+        $this->assertContains('operator-gizmos.index', $routeNames, 'the route projector received the realm and kept its override');
+        $this->assertNotContains('gizmos.index', $routeNames);
+        $this->assertSame([], array_values(array_filter(
+            $manifest['routeContext'],
+            fn (array $leaf): bool => in_array($leaf['resource'] ?? null, ['ledgers', 'loose'], true),
+        )), 'an unpresented resource owns no route leaf');
+
+        $titles = $this->navTitles($manifest['nav']['items']);
+        $routes = $this->navRouteNames($manifest['nav']['items']);
+        $this->assertContains('Operator gizmos', $titles, 'the nav collector received the realm and kept its override');
+        $this->assertNotContains('Gizmos', $titles);
+        $this->assertContains('operator-gizmos.index', $routes);
+        $this->assertNotContains('ledgers.index', $routes, 'an unlabelled resource takes no nav seat');
+        $this->assertNotContains('ledgers', $titles);
+        $this->assertNotContains('loose.index', $routes);
+
+        // The unauthorized-realm negative: the same door, an actor without the operator entitlement.
+        $this->actingAs($this->member());
+        $refused = $this->getJson('q1b/operator/manifest');
+        if ($refused->status() !== 403) {
+            $refused->assertOk();
+            $keys = array_column($refused->json('resources'), 'key');
+            $this->assertNotContains('gizmos', $keys);
+            $this->assertNotContains('ledgers', $keys);
+            $this->assertNotContains('operator-gizmos.index', array_column($refused->json('routeContext'), 'routeName'));
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @return list<string>
+     */
+    private function navTitles(array $items): array
+    {
+        $titles = [];
+        foreach ($items as $item) {
+            $titles[] = (string) ($item['title'] ?? '');
+            array_push($titles, ...$this->navTitles($item['children'] ?? []));
+        }
+
+        return $titles;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @return list<string>
+     */
+    private function navRouteNames(array $items): array
+    {
+        $names = [];
+        foreach ($items as $item) {
+            if (is_string($item['routeName'] ?? null)) {
+                $names[] = $item['routeName'];
+            }
+            array_push($names, ...$this->navRouteNames($item['children'] ?? []));
+        }
+
+        return $names;
+    }
+
     public function test_the_manifest_and_route_context_agree_on_contextual_resources(): void
     {
         $this->actingAs($this->staff());
@@ -739,8 +845,9 @@ class RealmDashboardTest extends TestCase
 
         $this->assertContains('gizmos', $advertised);
         $this->assertContains('gizmos', $routed);
-        $this->assertNotContains('saved-filters', $advertised);
-        $this->assertNotContains('saved-filters', $routed);
+        // beam HFC-SF (24b52ae) labels saved-filters, so it is presented: advertised and routed together.
+        $this->assertContains('saved-filters', $advertised);
+        $this->assertContains('saved-filters', $routed);
         $this->assertSame([], array_values(array_diff($routed, $advertised)), 'routeContext must not advertise a refused resource surface.');
     }
 
@@ -784,8 +891,10 @@ class RealmDashboardTest extends TestCase
                 $routed,
                 "The realm-blind tenant manifest and its {$principal} route projection must advertise the same resources.",
             );
-            $this->assertNotContains('saved-filters', $advertised);
-            $this->assertNotContains('saved-filters', $routed);
+            // beam HFC-SF (24b52ae) labels saved-filters: every signed-in principal gets it, the guest nothing.
+            $expected = $principal === 'guest' ? 'assertNotContains' : 'assertContains';
+            $this->{$expected}('saved-filters', $advertised, "{$principal}: saved-filters advertised");
+            $this->{$expected}('saved-filters', $routed, "{$principal}: saved-filters routed");
             if (in_array($principal, ['owner', 'member'], true)) {
                 $this->assertSame(
                     $principal,
@@ -839,6 +948,8 @@ class RealmDashboardTest extends TestCase
      * changes to what every host serves, none of them a flag: frame's `form` defaults to `enriched` and follows `nav`
      * (laravel-frame 8266df9); laravel-beam's `beam-config` resource and its contexts (config-sections); and the declared
      * `badge` state column on mirror-status and site-health reaching the contexts block. staff-rows.json was unchanged.
+     * Re-captured at herd-frame-convergence 17 for one more: laravel-beam HFC-SF (24b52ae) labels `saved-filters`, so both
+     * manifests gain exactly that resource, its context and its three route leaves; nothing else moved.
      * Do not regenerate them otherwise: a difference here is a change to what every unflagged host serves.
      */
     public function test_an_unflagged_dashboard_and_manifest_are_byte_identical_to_their_capture(): void

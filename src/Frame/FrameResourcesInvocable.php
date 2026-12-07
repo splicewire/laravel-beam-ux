@@ -267,16 +267,19 @@ class FrameResourcesInvocable implements Invocable
      */
     private function resourceChildren(string $section, string $realm, ?Authenticatable $user, array $hrefs): array
     {
-        // The manifest already projects presentation through this registry. Apply it BEFORE matching the
-        // section, label and order too, otherwise a realm-rehomed resource has a route but no matching rail seat.
-        // Start with Frame's complete registry so non-particle declarations are preserved.
+        // Frame's complete registry, projected for THIS realm (herd-frame-convergence 17 Q1b: the realm is passed,
+        // never inferred), so non-particle declarations are preserved and beam's carry the realm's metadata. The
+        // overlay is applied again for a member with no realm axis of its own; on beam's it is idempotent. Apply it
+        // BEFORE matching the section, label and order, otherwise a realm-rehomed resource has a route but no rail seat.
         $definitions = array_map(
             fn (ResourceDefinition $definition): ResourceDefinition => $this->realmResources->apply($definition, $realm),
-            $this->registry->all(),
+            $this->registry->all($realm),
         );
         $matches = array_filter(
             $definitions,
-            fn (ResourceDefinition $def): bool => $def->nav->section === $section
+            // all() is the ADDRESSABLE set; only a presented resource earns a nav seat.
+            fn (ResourceDefinition $def): bool => $def->isPresented()
+                && $def->nav->section === $section
                 && $this->resourceInRealm($def->key, $realm)
                 && $this->resourceViewable($def, $user, $realm),
         );
