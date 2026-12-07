@@ -29,7 +29,8 @@ final class EnumValueLabelsStrategy implements SchemaStrategy
         }
 
         /** @var class-string<BackedEnum&ProvidesEnumLabel> $enum */
-        $enum = $attributes[0]->newInstance()->enum;
+        $labels = $attributes[0]->newInstance();
+        $enum = $labels->enum;
         if (! is_subclass_of($enum, BackedEnum::class) || ! is_subclass_of($enum, ProvidesEnumLabel::class)) {
             return $schema;
         }
@@ -37,6 +38,11 @@ final class EnumValueLabelsStrategy implements SchemaStrategy
         $text = IdentitySchemaText::current();
         $names = [];
         foreach ($schema['enum'] as $value) {
+            if ($value === null && $labels->nullLabelKey !== null) {
+                $names[] = __($labels->nullLabelKey);
+
+                continue;
+            }
             $case = is_string($value) || is_int($value) ? $enum::tryFrom($value) : null;
             if (! $case instanceof ProvidesEnumLabel) {
                 return $schema;

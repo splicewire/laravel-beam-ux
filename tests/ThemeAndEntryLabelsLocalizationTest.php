@@ -117,6 +117,26 @@ class ThemeAndEntryLabelsLocalizationTest extends TestCase
         $this->assertSame(['page', 'component', 'theme'], $type['enumNames'] ?? null);
     }
 
+    public function test_nullable_create_choices_keep_their_wire_values_and_carry_catalog_labels(): void
+    {
+        $properties = $this->dataSchema(BeamUxEntryInputData::class)['properties'];
+
+        $this->assertSame(['authored', 'source', null], $properties['componentKind']['enum']);
+        $this->assertSame(['authored', 'source', 'Default'], $properties['componentKind']['enumNames'] ?? null);
+        $this->assertSame(['tsx', 'mdx', null], $properties['fileLanguage']['enum']);
+        $this->assertSame(['TSX', 'MDX', 'Default'], $properties['fileLanguage']['enumNames'] ?? null);
+
+        $this->pseudo();
+        $marked = $this->dataSchema(BeamUxEntryInputData::class)['properties'];
+        foreach (['componentKind', 'fileLanguage'] as $field) {
+            $this->assertSame($properties[$field]['enum'], $marked[$field]['enum']);
+            $this->assertCount(count($marked[$field]['enum']), $marked[$field]['enumNames']);
+            foreach ($marked[$field]['enumNames'] as $label) {
+                $this->assertTrue(PseudoLocale::isMarked($label), $field.': '.$label);
+            }
+        }
+    }
+
     public function test_the_create_forms_type_options_are_marked_under_the_pseudo_locale(): void
     {
         $this->pseudo();

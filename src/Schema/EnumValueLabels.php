@@ -16,5 +16,5 @@ use BackedEnum;
 final class EnumValueLabels
 {
     /** @param  class-string<BackedEnum&\Schemastud\DataSchemas\Contracts\ProvidesEnumLabel>  $enum */
-    public function __construct(public string $enum) {}
+    public function __construct(public string $enum, public ?string $nullLabelKey = null) {}
 }

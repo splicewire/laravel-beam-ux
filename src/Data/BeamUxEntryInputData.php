@@ -75,11 +75,11 @@ class BeamUxEntryInputData extends BeamData implements MapsToModelAttributes
         public ?int $navOrder = null,
         // ADR-0233 d5: a page's File Language, chosen at creation. Unset, it is the parent's, then the host's
         // (`beam.ux.file_language`). Afterwards page settings change it and Publish moves the mirror file.
-        #[Title('File language'), In(UxFormat::FILE_LANGUAGES), MapInputName('fileLanguage')]
+        #[Title('File language'), In(UxFormat::FILE_LANGUAGES), EnumValueLabels(UxFormat::class, nullLabelKey: 'beam-ux::entry.default_option'), MapInputName('fileLanguage')]
         public ?string $fileLanguage = null,
         // The whole ComponentKind enum, as its cases: `#[Enum]` would project no `null` option for this nullable
         // property (data-schemas' Enum strategy), and the schema-form offers one.
-        #[Title('Component kind'), In(ComponentKind::Authored, ComponentKind::Source), MapInputName('componentKind')]
+        #[Title('Component kind'), In(ComponentKind::Authored, ComponentKind::Source), EnumValueLabels(ComponentKind::class, nullLabelKey: 'beam-ux::entry.default_option'), MapInputName('componentKind')]
         public ?string $componentKind = null,
     ) {}
 

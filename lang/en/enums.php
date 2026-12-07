@@ -7,6 +7,12 @@
  * and lists showed before.
  */
 return [
+    'Splicewire/Beam/Ux/Components/ComponentKind' => [
+        'cases' => [
+            'Authored' => ['label' => 'authored'],
+            'Source' => ['label' => 'source'],
+        ],
+    ],
     'Splicewire/Beam/Ux/Type/UxType' => [
         'cases' => [
             'Layout' => ['label' => 'layout'],
